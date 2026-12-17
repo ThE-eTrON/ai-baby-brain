@@ -28,11 +28,18 @@ button, input, select { font: inherit; color: inherit; }
 }
 .identity { display: flex; align-items: center; gap: 12px; }
 .avatar {
-  width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; font-size: 28px;
+  width: 52px; height: 52px; border-radius: 50%; overflow: hidden;
   background: radial-gradient(circle at 30% 30%, #3a3560, #1c1b2b); border: 2px solid var(--accent);
   box-shadow: 0 0 18px rgba(152,135,239,.35); animation: breathe 4s ease-in-out infinite;
 }
 .avatar.talking { animation: bounce .45s ease-in-out infinite alternate; }
+.avatar svg { transform: scale(1.08); }
+.face-big { height: 210px; margin: 2px auto 10px; max-width: 220px; }
+.face-preview { width: 130px; height: 150px; flex: none; }
+.appearance { display: flex; gap: 14px; align-items: center; }
+.appearance > div:last-child { flex: 1; }
+.bf-breathe { animation: bfBreathe 3.6s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 100%; }
+@keyframes bfBreathe { 50% { transform: translateY(-1.2px) scale(1.012); } }
 @keyframes breathe { 50% { transform: scale(1.05); box-shadow: 0 0 26px rgba(152,135,239,.55); } }
 @keyframes bounce { to { transform: translateY(-3px) scale(1.04); } }
 .name { font-weight: 700; font-size: 17px; }

@@ -8,6 +8,7 @@ Everything it learns stays **on your device** (browser storage). Nothing is uplo
 
 | | |
 |---|---|
+| 👶 **Living face** | A soft, lifelike animated baby face that blinks, breathes, follows your cursor, talks, and shows its feelings (laughs, cries real tears, pouts, gasps, blushes with love). It grows hair and first teeth as it ages. Skin tone, eye and hair colour are adjustable. |
 | 💬 **Talk** | Chat by text or **voice** (mic input + spoken replies whose voice matures with age). |
 | ❤️ **Emotion understanding** | Detects 8 emotions from words, emoji, negation ("not happy"), intensifiers, punctuation, CAPS, Hinglish words, and how loud you speak. Learns **your personal trigger words** (e.g. "office" → stress). |
 | 📚 **Learns your communication** | Vocabulary, phrases you repeat, message length, emoji/question habits, active hours, facts you share (name, likes, people, places, work). Import a WhatsApp `.txt` export to learn from past chats. |

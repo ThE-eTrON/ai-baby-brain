@@ -11,7 +11,7 @@
 <body>
   <header class="topbar">
     <div class="identity">
-      <div class="avatar" id="avatar" aria-hidden="true"><span id="avatarFace">👶</span></div>
+      <div class="avatar" id="avatar" aria-hidden="true"></div>
       <div>
         <div class="name" id="babyName">Baby</div>
         <div class="sub"><span id="stageChip" class="chip">Newborn</span> <span id="ageText">Day 1 of 90</span></div>
@@ -48,7 +48,8 @@
           <div class="meter"><label>Energy</label><div class="track"><div class="fill" id="aroFill"></div></div></div>
         </div>
         <div class="card">
-          <h3>Baby's mood</h3>
+          <h3>Baby</h3>
+          <div class="face-big" id="faceBig"></div>
           <div class="mood-now" id="babyMood"><span class="big">😌</span><div><b>Calm</b><div class="muted">Feels what you feel</div></div></div>
         </div>
         <div class="card thoughts-card">
@@ -122,6 +123,17 @@
           <p class="muted small">You can also say "your name is …" in chat.</p>
           <button class="btn" id="sleepBtn">🌙 Put baby to sleep (consolidate memories)</button>
           <p class="muted small">The brain also sleeps automatically once a day: it strengthens important memories, prunes weak connections and dreams.</p>
+        </div>
+        <div class="card">
+          <h3>Appearance</h3>
+          <div class="appearance">
+            <div class="face-preview" id="facePreview"></div>
+            <div>
+              <label>Skin tone <select id="setSkin"></select></label>
+              <label>Eye colour <select id="setEyes"></select></label>
+              <label>Hair colour <select id="setHair"></select></label>
+            </div>
+          </div>
         </div>
         <div class="card">
           <h3>Voice</h3>

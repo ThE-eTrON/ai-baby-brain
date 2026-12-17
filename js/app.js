@@ -4,18 +4,27 @@ import { compose } from './language.js';
 import { cortexReply, describeError, MODELS } from './cortex.js';
 import { Ears, speak, voiceSupport } from './voice.js';
 import * as D from './dashboard.js';
+import { BabyFace, SKIN, EYES, HAIR } from './face.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const SETTINGS_KEY = 'aibaby.settings.v2';
-const settings = Object.assign({ speak: false, lang: 'en-US', apiKey: '', model: 'claude-opus-5-5' },
+const settings = Object.assign({ speak: false, lang: 'en-US', apiKey: '', model: 'claude-opus-5-5', look: { skin: 'medium', eyes: 'brown', hair: 'black' } },
   JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'));
 const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
 
 const brain = Brain.load(localStorage);
 const net = new D.NeuralNet($('netCanvas'), $('moodTip'));
 let busy = false;
+const faces = [new BabyFace($('avatar')), new BabyFace($('faceBig'), { body: true }), new BabyFace($('facePreview'), { body: true })];
+const eachFace = fn => faces.forEach(fn);
+eachFace(f => f.setLook(settings.look));
+function faceTalk(text) {
+  eachFace(f => f.talk(true));
+  clearTimeout(faceTalk.t);
+  faceTalk.t = setTimeout(() => eachFace(f => f.talk(false)), Math.min(9000, 600 + text.length * 55));
+}
 let view = 'talk';
 
 // ---------- Header ----------
@@ -26,7 +35,7 @@ function renderHeader() {
   $('ageText').textContent = `Day ${Math.floor(s.ageDays) + 1} of 90`;
   $('growthFill').style.width = `${s.dev * 100}%`;
   $('growthPct').textContent = `${Math.round(s.dev * 100)}%`;
-  $('avatarFace').textContent = s.stage.icon;
+  eachFace(f => f.setStage(s.stage.id));
   $('modeHint').textContent = settings.apiKey
     ? `Talking through Claude (${settings.model}) · brain learns locally on this device`
     : 'Talking with its own brain (offline) · add a Claude key in Settings for richer conversation';
@@ -60,6 +69,7 @@ function renderMood(th) {
   $('aroFill').style.width = `${e.arousal * 100}%`;
   const bm = brain.state.babyMood;
   const bmeta = EMOTION_META[bm.e] || EMOTION_META.calm;
+  eachFace(f => f.setEmotion(bm.e, e.neutral ? 0.4 : e.intensity));
   $('babyMood').innerHTML = `<span class="big">${bmeta.emoji}</span><div><b>${bmeta.label}</b><div class="muted small">${e.valence < -0.2 ? (th.dev > 0.5 ? 'Staying steady to comfort you' : 'Feels your pain with you') : 'Feels what you feel'}</div></div>`;
 }
 
@@ -86,7 +96,7 @@ async function handle(text, opts = {}) {
       reply = await cortexReply(brain, th, {
         apiKey: settings.apiKey, model: settings.model,
         onText: t => {
-          if (!bubble) { dots.remove(); bubble = addMsg('baby', ''); }
+          if (!bubble) { dots.remove(); bubble = addMsg('baby', ''); eachFace(f => f.talk(true)); }
           bubble.textContent += t;
           $('chat').scrollTop = $('chat').scrollHeight;
         },
@@ -106,6 +116,7 @@ async function handle(text, opts = {}) {
   dots.remove();
   $('avatar').classList.remove('talking');
   addMsg('baby', reply || '…', meta);
+  faceTalk(reply || '');
   brain.remember('baby', reply);
   if (th.grewUp) addMsg('milestone', `🎉 ${brain.state.name} grew into ${/^[AEIOU]/.test(th.grewUp.name) ? 'an' : 'a'} ${th.grewUp.name}! ${th.grewUp.icon}\n${th.grewUp.desc}`);
   if (settings.speak) speak(reply, { stageId: th.stage.id, lang: settings.lang, mood: brain.state.babyMood.v });
@@ -170,6 +181,8 @@ function fillSettings() {
   $('setKey').value = settings.apiKey;
   $('setModel').innerHTML = MODELS.map(m => `<option value="${m.id}">${m.label}</option>`).join('');
   $('setModel').value = settings.model;
+  const opts = (sel, map, val) => { $(sel).innerHTML = Object.entries(map).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join(''); $(sel).value = val; };
+  opts('setSkin', SKIN, settings.look.skin); opts('setEyes', EYES, settings.look.eyes); opts('setHair', HAIR, settings.look.hair);
   $('voiceSupportNote').textContent = `${voiceSupport.listen ? '🎙️ Voice input available.' : '🎙️ Voice input not supported in this browser (try Chrome/Edge/Safari).'} ${voiceSupport.speak ? '🔊 Speech available.' : ''}`;
 }
 $('setName').addEventListener('change', e => { const n = e.target.value.trim(); if (n) { brain.state.name = n; brain.save(); renderHeader(); toast(`Hello, I'm ${n}!`); } });
@@ -177,6 +190,9 @@ $('setSpeak').addEventListener('change', e => { settings.speak = e.target.checke
 $('setLang').addEventListener('change', e => { settings.lang = e.target.value; saveSettings(); });
 $('setKey').addEventListener('change', e => { settings.apiKey = e.target.value.trim(); saveSettings(); renderHeader(); toast(settings.apiKey ? 'Claude cortex connected.' : 'Using own brain.'); });
 $('setModel').addEventListener('change', e => { settings.model = e.target.value; saveSettings(); renderHeader(); });
+for (const [id, key] of [['setSkin', 'skin'], ['setEyes', 'eyes'], ['setHair', 'hair']]) {
+  $(id).addEventListener('change', e => { settings.look = { ...settings.look, [key]: e.target.value }; saveSettings(); eachFace(f => f.setLook(settings.look)); });
+}
 $('clearKey').addEventListener('click', () => { settings.apiKey = ''; $('setKey').value = ''; saveSettings(); renderHeader(); toast('Key removed. Using own brain.'); });
 
 $('sleepBtn').addEventListener('click', () => {
@@ -243,6 +259,7 @@ function boot() {
     addMsg('system', `😴 While you were away, ${brain.state.name} slept, pruned ${r.pruned} weak connections${r.dream ? ` and dreamed: ${r.dream}` : ''}.`);
   }
   brain._lastStage = brain.stage().id;
+  eachFace(f => f.setEmotion(brain.state.babyMood.e || 'calm', 0.5));
   renderHeader();
   renderLiveThoughts();
   $('input').focus();
