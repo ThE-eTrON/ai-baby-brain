@@ -65,6 +65,16 @@ export function compose(brain, th) {
   const assoc = activated[0]?.w;
   let out = '';
 
+  // Corrections come first: you asked it to forget something or fixed a wrong fact.
+  if (p.facts.forget.length) {
+    const w = p.facts.forget[0];
+    return [`${w}… bye bye! 👋`, `bye ${w}! 👋`, `Okay! No more ${w}!`, `Okay, I've forgotten about ${w}.`, `Done. I've let go of what I knew about ${w}.`, `Alright, I've forgotten ${w}.`][id];
+  }
+  if (p.facts.unlikes.length) {
+    const w = p.facts.unlikes[0], nl = p.facts.likes[0];
+    return id < 2 ? `no ${w}! ${nl ? nl + '!' : ''}`.trim() : id < 3 ? `Oh! No ${w}! ${nl ? `You like ${nl}!` : ''}`.trim() : `Oh, sorry, I got that wrong: you don't love ${w}. ${nl ? `You love ${nl}. I'll remember that.` : "I'll remember that."}`;
+  }
+
   if (id === 0) { // Newborn: babble + mirror a word + feel
     const b = `${pick(BABBLE)} ${pick(BABBLE)}`;
     if (!e.neutral && e.intensity > 0.3) {

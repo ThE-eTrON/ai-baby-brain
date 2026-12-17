@@ -1,6 +1,8 @@
 // Brain dashboard: renders the baby's mind from Brain state.
 import { EMOTIONS, EMOTION_META } from './emotions.js';
 import { STAGES, REGIONS, MATURITY_DAYS, XP_TARGET } from './brain.js';
+import { CHEMICALS, CHEM_KEYS } from './chemistry.js';
+import { MUSCLES, MUSCLE_KEYS } from './muscles.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -307,3 +309,82 @@ export function renderLegend() {
 }
 
 function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+
+
+// ---------- Neurochemistry ----------
+let chemDrawn = 0;
+export function renderChem(brain) {
+  const l = brain.chem.levels;
+  const bars = $('chemBars');
+  if (!bars.children.length) {
+    bars.innerHTML = CHEM_KEYS.map(k => `<div class="chem-row"><div class="top"><span><b>${CHEMICALS[k].label}</b> <span class="role">· ${CHEMICALS[k].role}</span></span><span data-v="${k}"></span></div>
+      <div class="bar"><div data-b="${k}" style="background:${CHEMICALS[k].color};width:0"></div><span class="base" style="left:${CHEMICALS[k].base * 100}%" title="baseline"></span></div></div>`).join('');
+    $('chemLegend').innerHTML = CHEM_KEYS.map(k => `<span><i style="background:${CHEMICALS[k].color}"></i>${CHEMICALS[k].label}</span>`).join('') + '<span class="muted">| marks = resting baseline</span>';
+  }
+  for (const k of CHEM_KEYS) {
+    bars.querySelector(`[data-b="${k}"]`).style.width = `${l[k] * 100}%`;
+    bars.querySelector(`[data-v="${k}"]`).textContent = `${Math.round(l[k] * 100)}%`;
+  }
+  const now = performance.now();
+  if (now - chemDrawn < 1000) return;
+  chemDrawn = now;
+  const canvas = $('chemCanvas');
+  const { ctx, w, h } = fit(canvas);
+  const pad = { l: 30, r: 92, t: 8, b: 20 };
+  const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+  const t1 = Date.now(), t0 = t1 - 2 * 3600 * 1000;
+  const hist = brain.chem.state.history.filter(p => p.t >= t0).concat([{ t: t1, ...l }]);
+  ctx.clearRect(0, 0, w, h);
+  ctx.strokeStyle = C.grid; ctx.fillStyle = C.muted; ctx.font = '10px system-ui'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  [0, 0.5, 1].forEach(v => { const y = pad.t + ph * (1 - v); ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + pw, y); ctx.stroke(); ctx.fillText(`${v * 100}%`, pad.l - 4, y); });
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  ['2h ago', '1h ago', 'now'].forEach((lab, i) => ctx.fillText(lab, pad.l + pw * i / 2, h - pad.b + 5));
+  const X = t => pad.l + ((t - t0) / (t1 - t0)) * pw, Y = v => pad.t + ph * (1 - v);
+  const ends = [];
+  for (const k of CHEM_KEYS) {
+    ctx.strokeStyle = CHEMICALS[k].color; ctx.lineWidth = 2; ctx.lineJoin = 'round';
+    ctx.beginPath();
+    hist.forEach((p, i) => (i ? ctx.lineTo(X(p.t), Y(p[k])) : ctx.moveTo(X(p.t), Y(p[k]))));
+    ctx.stroke();
+    ends.push({ k, y: Y(l[k]) });
+  }
+  // Direct labels at line ends, nudged apart so they don't collide.
+  ends.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 12) ends[i].y = ends[i - 1].y + 12;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = '11px system-ui';
+  for (const e of ends) { ctx.fillStyle = C.text; ctx.fillText(CHEMICALS[e.k].label, pad.l + pw + 8, Math.min(h - pad.b, Math.max(pad.t + 4, e.y))); }
+}
+
+// ---------- Facial muscles ----------
+export function renderMuscles(act) {
+  const el = $('muscleBars');
+  if (!act) {
+    if (!el.dataset.empty) { el.dataset.empty = '1'; el.innerHTML = '<p class="empty">The 19 virtual muscles drive the real face. Add a baby photo in Settings → Appearance to see them working.</p>'; }
+    return;
+  }
+  if (el.dataset.empty || !el.children.length) {
+    delete el.dataset.empty;
+    el.innerHTML = MUSCLE_KEYS.map(k => `<div class="muscle-row" title="${MUSCLES[k].role}"><span>${MUSCLES[k].label} <span class="muted">· ${MUSCLES[k].role}</span></span><div class="bar"><div data-m="${k}" style="width:0"></div></div></div>`).join('');
+  }
+  for (const k of MUSCLE_KEYS) el.querySelector(`[data-m="${k}"]`).style.width = `${Math.min(1, act[k]) * 100}%`;
+}
+
+// ---------- Senses ----------
+export function renderSenses(on, s) {
+  const el = $('senses');
+  if (!on) { el.innerHTML = '<p class="empty">Eyes closed. Press "Let baby see you" on the Talk tab to turn on the camera. Everything is processed on this device.</p>'; return; }
+  if (!s) { el.innerHTML = '<p class="empty">Opening eyes…</p>'; return; }
+  const pct = v => `${Math.round(v * 100)}%`;
+  el.innerHTML = `<dl class="kv">
+    <dt>You</dt><dd>${s.present ? 'in view 👀' : 'not in view'}</dd>
+    <dt>Your face</dt><dd>${s.present ? `smile ${pct(s.expr.smile)} · frown ${pct(s.expr.frown)} · surprise ${pct(s.expr.surprise)} · sad ${pct(s.expr.sad)}` : '—'}</dd>
+    <dt>Still face</dt><dd>${s.stillFace ? '<b style="color:#eb6263">yes — you stopped reacting</b>' : 'no'}</dd>
+    <dt>Peek-a-boos</dt><dd>${s.peekaboos}</dd>
+  </dl>`;
+}
+
+export function renderSeen(words) {
+  $('seenWords').innerHTML = words.length
+    ? words.map(w => `<div class="seen-word"><img src="${w.thumb}" alt="${esc(w.w)}" /><div><b>${esc(w.w)}</b> <span class="muted">×${w.n}</span></div><button data-forget="${esc(w.w)}" title="Forget ${esc(w.w)}">✕</button></div>`).join('')
+    : '<p class="empty">No words for things yet. Show it something and tell it what it is.</p>';
+}

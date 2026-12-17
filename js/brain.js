@@ -2,6 +2,7 @@
 // Pure ES module (no DOM), so it runs in the browser and in Node tests.
 
 import { detectEmotion, tokenize, EMOTIONS, EMOTION_META, emptyVector } from './emotions.js';
+import { Chemistry, newChemState } from './chemistry.js';
 
 export const DAY = 86400000;
 export const MATURITY_DAYS = 90;
@@ -66,6 +67,8 @@ export function newBrainState(now = Date.now()) {
     sleeps: 0,
     lastSleepDay: dateKey(now),
     pruned: 0,
+    chem: newChemState(),
+    seen: [],             // visual words: {w, q (embedding), thumb, t, n}
   };
 }
 
@@ -74,6 +77,7 @@ export class Brain {
     this.storage = storage;
     this.clock = clock;
     this.state = state ? migrate(state) : newBrainState(clock());
+    this.wireChem();
   }
 
   static load(storage, key = 'aibaby.brain.v2', opts = {}) {
@@ -89,6 +93,8 @@ export class Brain {
     try { this.storage.setItem(this.key || 'aibaby.brain.v2', JSON.stringify(this.state)); }
     catch { this.prune(true); try { this.storage.setItem(this.key || 'aibaby.brain.v2', JSON.stringify(this.state)); } catch { /* full */ } }
   }
+
+  wireChem() { this.chem = new Chemistry(this.state.chem); this.state.chem = this.chem.state; }
 
   now() { return this.clock() + this.state.timeWarpDays * DAY; }
 
@@ -141,7 +147,7 @@ export class Brain {
     const emotion = detectEmotion(text, this.personalLexicon(), personalWeight, voiceArousal);
     const tokens = tokenize(text);
     const concepts = tokens.filter(w => w.length > 2 && !STOPWORDS.has(w) && !/^\d+$/.test(w));
-    const facts = extractFacts(text);
+    const facts = extractFacts(text, this.state.facts.userName);
     const known = tokens.filter(w => this.state.neurons[w]).length;
     return { text, tokens, concepts, emotion, facts, familiarity: tokens.length ? known / tokens.length : 0 };
   }
@@ -162,12 +168,13 @@ export class Brain {
       if (!emo.neutral) n.emo[emo.dominant] = (n.emo[emo.dominant] || 0) + emo.intensity * weight;
     }
 
-    // Hebbian learning: concepts that fire together wire together.
+    // Hebbian learning: concepts that fire together wire together. Dopamine strengthens it, stress weakens it.
+    const gain = this.chem.learningGain();
     const cs = [...new Set(p.concepts)].slice(0, 14);
     for (let i = 0; i < cs.length; i++) {
       for (let j = i + 1; j < Math.min(cs.length, i + 5); j++) {
         const k = pairKey(cs[i], cs[j]);
-        s.synapses[k] = Math.min(50, (s.synapses[k] || 0) + weight * (1 + emo.intensity));
+        s.synapses[k] = Math.min(50, (s.synapses[k] || 0) + weight * (1 + emo.intensity) * gain);
       }
     }
 
@@ -198,6 +205,8 @@ export class Brain {
     if (fx.work) f.work = fx.work;
     for (const l of fx.likes) { if (!f.likes.includes(l)) f.likes.push(l); f.dislikes = f.dislikes.filter(x => x !== l); }
     for (const l of fx.dislikes) { if (!f.dislikes.includes(l)) f.dislikes.push(l); f.likes = f.likes.filter(x => x !== l); }
+    for (const u of fx.unlikes) f.likes = f.likes.filter(x => !similar(x, u));
+    for (const w of fx.forget) this.forget(w);
     for (const pl of fx.places) if (!f.places.includes(pl)) f.places.push(pl);
     Object.assign(f.people, fx.people);
     Object.assign(f.favorites, fx.favorites);
@@ -210,7 +219,7 @@ export class Brain {
     }
 
     // Hippocampus: emotionally strong or fact-bearing moments become episodic memories.
-    const hasFact = fx.any;
+    const hasFact = fx.any && !fx.forget.length; // "forget X" should not itself become a memory
     const novelty = p.tokens.length ? newWords / p.tokens.length : 0;
     const importance = emo.intensity * 0.6 + (hasFact ? 0.5 : 0) + novelty * 0.15;
     if (record && (importance > 0.35 || hasFact)) {
@@ -233,7 +242,7 @@ export class Brain {
     day.newWords += newWords;
 
     // Experience: every message teaches; new words and feelings teach more.
-    const gained = weight * (1 + newWords * 0.4 + emo.intensity * 0.5 + (hasFact ? 1 : 0));
+    const gained = weight * (1 + newWords * 0.4 + emo.intensity * 0.5 + (hasFact ? 1 : 0)) * gain;
     s.xp += gained;
     if (record) s.messages += 1;
 
@@ -313,10 +322,11 @@ export class Brain {
         const ageDays = (now - m.t) / DAY;
         return { m, score: overlap * 1.2 + m.imp * 0.5 - Math.min(ageDays, 60) * 0.005 };
       })
-      .filter(x => x.score > 1 && (now - x.m.t) > 30000)
+      // Don't bring up the same memory again for a while (avoids repeating itself).
+      .filter(x => x.score > 1 && (now - x.m.t) > 30000 && now - (x.m.lr || 0) > 20 * 60000)
       .sort((a, b) => b.score - a.score)
       .slice(0, limit)
-      .map(x => { x.m.r += 1; return x.m; });
+      .map(x => { x.m.r += 1; x.m.lr = now; return x.m; });
   }
 
   /** Empathy: the baby's own mood moves toward yours, and with maturity learns to soothe. */
@@ -331,7 +341,63 @@ export class Brain {
     if (emotion.neutral) bm.e = bm.v > 0.2 ? 'joy' : 'calm';
     else if (emotion.valence < -0.2) bm.e = dev > 0.5 ? 'love' : emotion.dominant;
     else bm.e = emotion.dominant;
+    // The baby's own chemistry has the final say when it is strong.
+    const ca = this.chem.affect();
+    bm.v = clamp(bm.v * 0.55 + ca.valence * 0.45, -1, 1);
+    bm.a = clamp(bm.a * 0.6 + ca.arousal * 0.4);
+    if (ca.emotion !== 'calm' && ca.intensity > 0.5 && !(bm.e === 'love' && ca.emotion === 'sadness')) bm.e = ca.emotion;
     return bm;
+  }
+
+  /** Deliberately forget something you asked it to forget. */
+  forget(word) {
+    const s = this.state, f = s.facts;
+    const sim = x => typeof x === 'string' && similar(x, word);
+    f.likes = f.likes.filter(x => !sim(x)); f.dislikes = f.dislikes.filter(x => !sim(x)); f.places = f.places.filter(x => !sim(x));
+    if (sim(f.work)) f.work = null;
+    for (const [k, v] of Object.entries(f.favorites)) if (sim(v) || sim(k)) delete f.favorites[k];
+    for (const [k, v] of Object.entries(f.people)) if (sim(v) || sim(k)) delete f.people[k];
+    const parts = tokenize(word);
+    const hit = t => tokenize(t).some(x => parts.some(p => similar(x, p)));
+    const before = s.episodic.length;
+    s.episodic = s.episodic.filter(m => !hit(m.text));
+    for (const w of Object.keys(s.neurons)) if (parts.some(p => similar(w, p))) s.neurons[w].c *= 0.1;
+    for (const k of Object.keys(s.synapses)) if (k.split('|').some(w => parts.some(p => similar(w, p)))) delete s.synapses[k];
+    this._adjCache = null;
+    this.addThought(`Forgot "${word}" as you asked (${before - s.episodic.length} memories let go).`, 'sleep');
+  }
+
+  /** Mood driven only by chemistry (used between messages, e.g. while it watches you). */
+  chemFeel() {
+    const bm = this.state.babyMood;
+    const ca = this.chem.affect();
+    bm.v = clamp(bm.v * 0.8 + ca.valence * 0.2, -1, 1);
+    bm.a = clamp(bm.a * 0.8 + ca.arousal * 0.2);
+    if (ca.intensity > 0.5 || ca.emotion === 'calm') bm.e = ca.emotion === 'calm' && bm.e === 'curiosity' ? 'curiosity' : ca.emotion;
+    return { ...bm, intensity: ca.intensity };
+  }
+
+  /** What a message does to the baby's chemistry. */
+  chemReact(p) {
+    const e = p.emotion;
+    const t = p.text.toLowerCase();
+    const d = {};
+    const add = (k, v) => { d[k] = (d[k] || 0) + v; };
+    if (!e.neutral) {
+      if (e.valence > 0) { add('dopamine', 0.18 * e.intensity); add('serotonin', 0.03); }
+      if (e.dominant === 'love') add('oxytocin', 0.25 * e.intensity + 0.05);
+      if (e.dominant === 'joy') add('oxytocin', 0.06);
+      if (e.valence < 0) { add('cortisol', 0.14 * e.intensity); add('oxytocin', 0.04); } // feels your pain, wants to be close
+      if (e.dominant === 'anger') add('noradrenaline', 0.15 * e.intensity);
+      if (e.dominant === 'surprise' || e.arousal > 0.75) add('noradrenaline', 0.2 * e.arousal);
+    }
+    if (/(good (baby|boy|girl|job)|well done|clever|smart|proud of you|great job|shabash|bravo|you did it|yes!|correct|that's right)/.test(t)) add('dopamine', 0.32);
+    if (this.state.name && t.includes(this.state.name.toLowerCase())) { add('oxytocin', 0.08); add('noradrenaline', 0.08); }
+    const away = this.state.shortTerm.length ? this.now() - this.state.shortTerm[this.state.shortTerm.length - 1].t : Infinity;
+    if (away > 6 * 3600000) { add('oxytocin', 0.3); add('dopamine', 0.15); } // you came back
+    add('noradrenaline', 0.05); // any contact gets attention
+    this.chem.release(d);
+    return d;
   }
 
   /** Higher reasoning: patterns the brain has noticed about you. */
@@ -386,6 +452,7 @@ export class Brain {
   think(text, opts = {}) {
     const p = this.perceive(text, opts);
     const learned = this.learn(p);
+    const chem = this.chemReact(p);
     const babyMood = this.feel(p.emotion);
     const activated = this.activate(p.concepts);
     const memories = this.recall(p.concepts);
@@ -408,7 +475,7 @@ export class Brain {
 
     this.state.shortTerm.push({ role: 'user', text, t: this.now(), e: p.emotion.dominant });
     if (this.state.shortTerm.length > LIMITS.shortTerm) this.state.shortTerm.splice(0, this.state.shortTerm.length - LIMITS.shortTerm);
-    return { p, learned, babyMood, activated, memories, stage: st, dev, grewUp };
+    return { p, learned, babyMood, chem, activated, memories, stage: st, dev, grewUp };
   }
 
   remember(role, text) {
@@ -571,8 +638,8 @@ export class Brain {
   }
 
   export() { return JSON.stringify(this.state); }
-  import(json) { this.state = migrate(JSON.parse(json)); this._adjCache = null; this._lastStage = null; }
-  reset() { this.state = newBrainState(this.clock()); this._adjCache = null; this._lastStage = null; }
+  import(json) { this.state = migrate(JSON.parse(json)); this.wireChem(); this._adjCache = null; this._lastStage = null; }
+  reset() { this.state = newBrainState(this.clock()); this.wireChem(); this._adjCache = null; this._lastStage = null; }
 }
 
 function migrate(state) {
@@ -595,13 +662,26 @@ function cleanThing(s) {
   return s.trim().replace(/^(to |the |a |an |my )/i, '').replace(/\s+(so much|a lot|very much|too|really)$/i, '').trim().toLowerCase();
 }
 
-export function extractFacts(text) {
-  const f = { userName: null, babyName: null, likes: [], dislikes: [], people: {}, places: [], favorites: {}, work: null, age: null, any: false };
+/** Loose match that tolerates small typos ("cricet" ~ "cricket"). */
+export function similar(a, b) {
+  a = String(a).toLowerCase().trim(); b = String(b).toLowerCase().trim();
+  if (!a || !b) return false;
+  if (a === b || a.includes(b) || b.includes(a)) return true;
+  if (a.slice(0, 3) !== b.slice(0, 3) || Math.abs(a.length - b.length) > 2) return false;
+  const dp = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return dp[a.length][b.length] <= 2;
+}
+
+export function extractFacts(text, userName = null) {
+  const f = { userName: null, babyName: null, likes: [], dislikes: [], unlikes: [], forget: [], people: {}, places: [], favorites: {}, work: null, age: null, any: false };
+  const subj = userName ? `(?:i|${userName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})` : 'i';
   let m;
   if ((m = text.match(new RegExp(`\\b(?:my name is|my name's|call me|i am called|mera naam)\\s+${NAME}`, 'i')))) f.userName = cap(m[1]);
   else if ((m = text.match(new RegExp(`^(?:hi|hello|hey)?[,!\\s]*(?:i am|i'm)\\s+${NAME}[.!]?$`, 'i'))) && !NOT_NAMES.has(m[1].toLowerCase())) f.userName = cap(m[1]);
   if ((m = text.match(new RegExp(`\\b(?:your name is|i(?:'ll| will) call you|i name you|tumhara naam)\\s+${NAME}`, 'i')))) f.babyName = cap(m[1]);
-  const likeRe = /\bi\s+(?:really\s+|totally\s+|absolutely\s+)?(love|like|enjoy|adore)\s+([^.,!?;\n]{2,40})/gi;
+  const likeRe = new RegExp(`\\b${subj}\\s+(?:really\\s+|totally\\s+|absolutely\\s+|also\\s+)?(love|loves|like|likes|enjoy|enjoys|adore|adores)\\s+([^.,!?;\\n]{2,40})`, 'gi');
   while ((m = likeRe.exec(text))) { const t = cleanThing(m[2]); if (t && !/^(you|it|this|that)$/.test(t)) f.likes.push(t); }
   const dislikeRe = /\bi\s+(?:really\s+)?(?:hate|dislike|can't stand|don't like|do not like)\s+([^.,!?;\n]{2,40})/gi;
   while ((m = dislikeRe.exec(text))) { const t = cleanThing(m[1]); if (t && !/^(you|it|this|that)$/.test(t)) f.dislikes.push(t); }
@@ -613,7 +693,17 @@ export function extractFacts(text) {
   if ((m = text.match(/\bi(?:'m| am) (\d{1,2}) (?:years? old|yrs?)\b/i))) f.age = +m[1];
   const favRe = /\bmy fav(?:ou?rite)? ([a-z ]{2,20}?) is ([^.,!?;\n]{2,40})/gi;
   while ((m = favRe.exec(text))) f.favorites[m[1].trim().toLowerCase()] = cleanThing(m[2]);
-  f.any = !!(f.userName || f.babyName || f.likes.length || f.dislikes.length || Object.keys(f.people).length || f.places.length || f.work || f.age || Object.keys(f.favorites).length);
+  // Corrections: "no, you don't love cricket, you love coding" (you = the person, echoing the baby).
+  if (/^\s*no\b/i.test(text)) {
+    const youLike = /\byou\s+(?:really\s+)?(love|like|enjoy|adore)\s+([^.,!?;\n]{2,40})/gi;
+    while ((m = youLike.exec(text))) { const t = cleanThing(m[2]); if (t) f.likes.push(t); }
+  }
+  const unlikeRe = new RegExp(`\\b(?:${subj}|you)\\s+(?:don'?t|do not|doesn'?t|does not|no longer)\\s+(?:really\\s+)?(?:love|like|enjoy)\\s+([^.,!?;\\n]{2,30}?)(?=\\s+(?:you|i|but)\\b|[.,!?;\\n]|$)`, 'gi');
+  while ((m = unlikeRe.exec(text))) { const t = cleanThing(m[1]); if (t) f.unlikes.push(t); }
+  f.likes = f.likes.map(l => l.replace(/\s+(?:you|i|but)\s+.*$/, '')).filter(l => !f.unlikes.some(u => similar(u, l)));
+  const forgetRe = /\bforget(?:\s+about)?\s+(?:the |my |that |all about )?([^.,!?;\n]{2,30})/gi;
+  while ((m = forgetRe.exec(text))) { const t = cleanThing(m[1]); if (t && !/^(it|me|that|this|everything)$/.test(t)) f.forget.push(t); }
+  f.any = !!(f.unlikes.length || f.forget.length || f.userName || f.babyName || f.likes.length || f.dislikes.length || Object.keys(f.people).length || f.places.length || f.work || f.age || Object.keys(f.favorites).length);
   return f;
 }
 

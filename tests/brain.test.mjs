@@ -101,3 +101,51 @@ test('a strong feeling beats a greeting', () => {
   const reply = compose(b, b.think('hey, I failed the exam and I feel really sad'));
   assert.ok(!/^Hey/.test(reply), reply);
 });
+
+test('chemistry: praise releases dopamine, which boosts learning; stress decays', async () => {
+  const { Chemistry } = await import('../js/chemistry.js');
+  const b = new Brain();
+  const before = b.chem.levels.dopamine;
+  b.think('good baby! well done, I am so happy');
+  assert.ok(b.chem.levels.dopamine > before + 0.2);
+  assert.ok(b.chem.learningGain() > new Chemistry().learningGain());
+  b.chem.release({ cortisol: 0.6 });
+  const high = b.chem.levels.cortisol;
+  b.chem.tick(300);
+  assert.ok(b.chem.levels.cortisol < high);
+  assert.ok(b.chem.levels.cortisol > 0.2);
+});
+
+test('chemistry: sustained stress makes the baby sad or scared', () => {
+  const b = new Brain();
+  b.chem.release({ cortisol: 0.8, noradrenaline: 0.1 });
+  const a = b.chem.affect();
+  assert.ok(['sadness', 'fear'].includes(a.emotion), a.emotion);
+  assert.ok(a.valence < 0);
+});
+
+test('corrections: forget, "no you don\'t love X, you love Y", third-person likes', () => {
+  const b = new Brain();
+  b.think('Hi! My name is Preshit and I love cricket');
+  b.think('no you dont love cricet you love Coding');
+  assert.ok(!b.state.facts.likes.includes('cricket'), JSON.stringify(b.state.facts.likes));
+  assert.ok(b.state.facts.likes.includes('coding'), JSON.stringify(b.state.facts.likes));
+  b.think('preshit loves music');
+  assert.ok(b.state.facts.likes.includes('music'));
+  b.think('My mom is called Asha. I won the cricket match today!');
+  b.think('forget cricket');
+  assert.ok(!b.state.episodic.some(m => /cricket/i.test(m.text)));
+  const reply = compose(b, b.think('forget music'));
+  assert.match(reply, /music/);
+  assert.ok(!b.state.facts.likes.includes('music'));
+});
+
+test('does not repeat the same memory over and over', () => {
+  const b = new Brain();
+  b.think('My mom is called Asha and I love cricket so much!');
+  b.state.episodic.forEach(m => { m.t -= 3600000; });
+  const first = b.recall(['cricket', 'asha']);
+  const second = b.recall(['cricket', 'asha']);
+  assert.equal(first.length, 1);
+  assert.equal(second.length, 0);
+});
