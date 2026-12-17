@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Baby Brain 2.0</title>
+  <meta name="description" content="An AI baby that talks with you, understands your emotions, learns how you communicate and grows into a human-like mind in 90 days." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧠</text></svg>" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="identity">
+      <div class="avatar" id="avatar" aria-hidden="true"><span id="avatarFace">👶</span></div>
+      <div>
+        <div class="name" id="babyName">Baby</div>
+        <div class="sub"><span id="stageChip" class="chip">Newborn</span> <span id="ageText">Day 1 of 90</span></div>
+      </div>
+    </div>
+    <div class="growth" title="Development toward a mature mind">
+      <div class="growth-bar"><div id="growthFill"></div></div>
+      <span id="growthPct">0%</span>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-view="talk" role="tab">💬 Talk</button>
+      <button class="tab" data-view="brain" role="tab">🧠 Brain</button>
+      <button class="tab" data-view="settings" role="tab">⚙️ Settings</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- TALK -->
+    <section class="view active" id="view-talk">
+      <div class="chat-wrap">
+        <div class="chat" id="chat" aria-live="polite"></div>
+        <form class="composer" id="composer" autocomplete="off">
+          <button type="button" class="icon-btn" id="micBtn" title="Talk with your voice" aria-label="Talk with your voice">🎙️</button>
+          <input id="input" type="text" placeholder="Talk to your baby…" maxlength="1000" />
+          <button type="submit" class="send" aria-label="Send">➤</button>
+        </form>
+        <div class="hint" id="modeHint"></div>
+      </div>
+      <aside class="side">
+        <div class="card">
+          <h3>Your feeling right now</h3>
+          <div class="mood-now" id="userMood"><span class="big">😌</span><div><b>Calm</b><div class="muted">Say something…</div></div></div>
+          <div class="meter"><label>Valence</label><div class="track diverge"><div class="dot" id="valDot"></div></div></div>
+          <div class="meter"><label>Energy</label><div class="track"><div class="fill" id="aroFill"></div></div></div>
+        </div>
+        <div class="card">
+          <h3>Baby's mood</h3>
+          <div class="mood-now" id="babyMood"><span class="big">😌</span><div><b>Calm</b><div class="muted">Feels what you feel</div></div></div>
+        </div>
+        <div class="card thoughts-card">
+          <h3>Live thoughts</h3>
+          <ul class="thoughts" id="liveThoughts"></ul>
+        </div>
+      </aside>
+    </section>
+
+    <!-- BRAIN DASHBOARD -->
+    <section class="view" id="view-brain">
+      <div class="stats" id="stats"></div>
+      <div class="grid">
+        <div class="card span2">
+          <div class="card-head"><h3>Neural network</h3><span class="muted" id="netCaption">Words you use become neurons; words used together wire together.</span></div>
+          <canvas id="netCanvas" height="420"></canvas>
+          <div class="legend" id="emoLegend"></div>
+        </div>
+        <div class="card">
+          <h3>Brain regions</h3>
+          <div id="regions"></div>
+        </div>
+        <div class="card">
+          <h3>Journey to a mature mind</h3>
+          <div id="journey"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Your emotional profile</h3><span class="muted">last 30 days</span></div>
+          <canvas id="radarCanvas" height="300"></canvas>
+          <details class="table-toggle"><summary>Table view</summary><table id="radarTable"></table></details>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Mood timeline</h3><span class="muted">daily average, 30 days</span></div>
+          <canvas id="moodCanvas" height="300"></canvas>
+          <div class="tooltip" id="moodTip"></div>
+          <details class="table-toggle"><summary>Table view</summary><table id="moodTable"></table></details>
+        </div>
+        <div class="card">
+          <h3>What I've learned about you</h3>
+          <div id="facts"></div>
+        </div>
+        <div class="card">
+          <h3>Insights (prefrontal cortex)</h3>
+          <ul class="insights" id="insights"></ul>
+          <h4>Your emotional trigger words</h4>
+          <div id="triggers" class="tags"></div>
+        </div>
+        <div class="card">
+          <h3>How you communicate</h3>
+          <div id="style"></div>
+          <canvas id="hoursCanvas" height="110"></canvas>
+          <div class="muted small">When you talk to me (hour of day)</div>
+        </div>
+        <div class="card">
+          <h3>Memories & dreams</h3>
+          <div id="memories"></div>
+        </div>
+        <div class="card span2">
+          <h3>Thought journal</h3>
+          <ul class="thoughts" id="thoughtJournal"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section class="view" id="view-settings">
+      <div class="settings">
+        <div class="card">
+          <h3>Baby</h3>
+          <label>Name <input id="setName" type="text" maxlength="24" /></label>
+          <p class="muted small">You can also say "your name is …" in chat.</p>
+          <button class="btn" id="sleepBtn">🌙 Put baby to sleep (consolidate memories)</button>
+          <p class="muted small">The brain also sleeps automatically once a day: it strengthens important memories, prunes weak connections and dreams.</p>
+        </div>
+        <div class="card">
+          <h3>Voice</h3>
+          <label class="row"><input type="checkbox" id="setSpeak" /> Baby speaks replies out loud</label>
+          <label>Speech language
+            <select id="setLang">
+              <option value="en-US">English (US)</option>
+              <option value="en-IN">English (India)</option>
+              <option value="en-GB">English (UK)</option>
+              <option value="hi-IN">हिन्दी (Hindi)</option>
+            </select>
+          </label>
+          <p class="muted small" id="voiceSupportNote"></p>
+        </div>
+        <div class="card">
+          <h3>Claude language cortex (optional)</h3>
+          <p class="muted small">Without a key the baby talks using only its own brain. With a key, Claude speaks for it, guided by its stage, memories and your emotions. The key is saved only in this browser and sent only to Anthropic.</p>
+          <label>Anthropic API key <input id="setKey" type="password" placeholder="sk-ant-…" autocomplete="off" /></label>
+          <label>Model <select id="setModel"></select></label>
+          <button class="btn ghost" id="clearKey">Remove key</button>
+        </div>
+        <div class="card">
+          <h3>Teach from your past chats</h3>
+          <p class="muted small">Upload a .txt chat export (e.g. WhatsApp "Export chat, without media") so the baby learns your words and style. Processed on this device only.</p>
+          <label>Only learn lines from (your name in the export, optional) <input id="importFrom" type="text" placeholder="e.g. Preshit" /></label>
+          <input type="file" id="importChat" accept=".txt,text/plain" />
+          <div class="muted small" id="importResult"></div>
+        </div>
+        <div class="card">
+          <h3>Brain backup</h3>
+          <p class="muted small">All memories live in this browser. Export a backup to move the brain to another device.</p>
+          <div class="btn-row">
+            <button class="btn" id="exportBtn">⬇️ Export brain</button>
+            <label class="btn ghost file-btn">⬆️ Import brain<input type="file" id="importBrain" accept=".json,application/json" hidden /></label>
+          </div>
+        </div>
+        <div class="card danger">
+          <h3>Developer</h3>
+          <p class="muted small">Preview growth by simulating time passing. This makes the baby older without real learning.</p>
+          <div class="btn-row">
+            <button class="btn ghost" id="warpBtn">⏩ Simulate +7 days</button>
+            <button class="btn ghost" id="unwarpBtn">⏪ Back to real time</button>
+            <button class="btn bad" id="resetBtn">Reset brain</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status"></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
