@@ -5,21 +5,35 @@ import { cortexReply, describeError, MODELS } from './cortex.js';
 import { Ears, speak, voiceSupport } from './voice.js';
 import * as D from './dashboard.js';
 import { BabyFace, SKIN, EYES, HAIR } from './face.js';
+import { PhotoFace, PHOTO_SLOTS, loadUploadedPhotos, saveUploadedPhotos, loadBundledPhotos, fileToSquareDataUrl } from './photoface.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const SETTINGS_KEY = 'aibaby.settings.v2';
-const settings = Object.assign({ speak: false, lang: 'en-US', apiKey: '', model: 'claude-opus-5-5', look: { skin: 'medium', eyes: 'brown', hair: 'black' } },
+const settings = Object.assign({ speak: false, lang: 'en-US', apiKey: '', model: 'claude-opus-5-5', faceStyle: 'illustrated', look: { skin: 'medium', eyes: 'brown', hair: 'black' } },
   JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'));
 const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
 
 const brain = Brain.load(localStorage);
 const net = new D.NeuralNet($('netCanvas'), $('moodTip'));
 let busy = false;
-const faces = [new BabyFace($('avatar')), new BabyFace($('faceBig'), { body: true }), new BabyFace($('facePreview'), { body: true })];
+let faces = [];
 const eachFace = fn => faces.forEach(fn);
-eachFace(f => f.setLook(settings.look));
+const faceState = { emotion: 'calm', intensity: 0.5 };
+let bundledPhotos = {};
+let uploadedPhotos = loadUploadedPhotos();
+const photoSet = () => ({ ...bundledPhotos, ...uploadedPhotos });
+function buildFaces() {
+  eachFace(f => f.destroy && f.destroy());
+  const photos = photoSet();
+  const usePhoto = settings.faceStyle === 'photo' && photos.calm;
+  faces = [['avatar', false], ['faceBig', true], ['facePreview', true]].map(([id, body]) =>
+    usePhoto ? new PhotoFace($(id), { photos }) : new BabyFace($(id), { body }));
+  eachFace(f => { f.setLook(settings.look); f.setStage(brain.stage().id); f.setEmotion(faceState.emotion, faceState.intensity); });
+}
+buildFaces();
+loadBundledPhotos().then(b => { bundledPhotos = b; if (Object.keys(b).length) buildFaces(); });
 function faceTalk(text) {
   eachFace(f => f.talk(true));
   clearTimeout(faceTalk.t);
@@ -69,7 +83,8 @@ function renderMood(th) {
   $('aroFill').style.width = `${e.arousal * 100}%`;
   const bm = brain.state.babyMood;
   const bmeta = EMOTION_META[bm.e] || EMOTION_META.calm;
-  eachFace(f => f.setEmotion(bm.e, e.neutral ? 0.4 : e.intensity));
+  faceState.emotion = bm.e; faceState.intensity = e.neutral ? 0.4 : e.intensity;
+  eachFace(f => f.setEmotion(bm.e, faceState.intensity));
   $('babyMood').innerHTML = `<span class="big">${bmeta.emoji}</span><div><b>${bmeta.label}</b><div class="muted small">${e.valence < -0.2 ? (th.dev > 0.5 ? 'Staying steady to comfort you' : 'Feels your pain with you') : 'Feels what you feel'}</div></div>`;
 }
 
@@ -182,6 +197,8 @@ function fillSettings() {
   $('setModel').innerHTML = MODELS.map(m => `<option value="${m.id}">${m.label}</option>`).join('');
   $('setModel').value = settings.model;
   const opts = (sel, map, val) => { $(sel).innerHTML = Object.entries(map).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join(''); $(sel).value = val; };
+  $('setFaceStyle').value = settings.faceStyle;
+  togglePhotoOpts();
   opts('setSkin', SKIN, settings.look.skin); opts('setEyes', EYES, settings.look.eyes); opts('setHair', HAIR, settings.look.hair);
   $('voiceSupportNote').textContent = `${voiceSupport.listen ? '🎙️ Voice input available.' : '🎙️ Voice input not supported in this browser (try Chrome/Edge/Safari).'} ${voiceSupport.speak ? '🔊 Speech available.' : ''}`;
 }
@@ -193,6 +210,27 @@ $('setModel').addEventListener('change', e => { settings.model = e.target.value;
 for (const [id, key] of [['setSkin', 'skin'], ['setEyes', 'eyes'], ['setHair', 'hair']]) {
   $(id).addEventListener('change', e => { settings.look = { ...settings.look, [key]: e.target.value }; saveSettings(); eachFace(f => f.setLook(settings.look)); });
 }
+function togglePhotoOpts() {
+  const photo = settings.faceStyle === 'photo';
+  $('photoOpts').hidden = !photo;
+  $('illusOpts').hidden = photo;
+  const all = photoSet();
+  $('photoSlots').innerHTML = PHOTO_SLOTS.map(s => `<label class="photo-slot ${all[s] ? '' : 'empty'}" style="${all[s] ? `background-image:url('${all[s]}')` : ''}" title="Upload ${s} photo"><input type="file" accept="image/*" data-slot="${s}" /><span>${s === 'calm' ? 'Calm *' : s.charAt(0).toUpperCase() + s.slice(1)}</span></label>`).join('');
+}
+$('setFaceStyle').addEventListener('change', e => {
+  settings.faceStyle = e.target.value; saveSettings(); togglePhotoOpts(); buildFaces();
+  if (settings.faceStyle === 'photo' && !photoSet().calm) toast('Add at least a Calm photo to show a real face.');
+});
+$('photoSlots').addEventListener('change', async e => {
+  const slot = e.target.dataset.slot; const file = e.target.files[0];
+  if (!slot || !file) return;
+  try {
+    uploadedPhotos[slot] = await fileToSquareDataUrl(file);
+    if (!saveUploadedPhotos(uploadedPhotos)) { delete uploadedPhotos[slot]; toast('Not enough browser storage for that photo.'); return; }
+    togglePhotoOpts(); buildFaces(); toast(`${slot} photo saved`);
+  } catch { toast('Could not read that image.'); }
+});
+$('clearPhotos').addEventListener('click', () => { uploadedPhotos = {}; saveUploadedPhotos({}); togglePhotoOpts(); buildFaces(); toast('Uploaded photos removed.'); });
 $('clearKey').addEventListener('click', () => { settings.apiKey = ''; $('setKey').value = ''; saveSettings(); renderHeader(); toast('Key removed. Using own brain.'); });
 
 $('sleepBtn').addEventListener('click', () => {
@@ -259,7 +297,8 @@ function boot() {
     addMsg('system', `😴 While you were away, ${brain.state.name} slept, pruned ${r.pruned} weak connections${r.dream ? ` and dreamed: ${r.dream}` : ''}.`);
   }
   brain._lastStage = brain.stage().id;
-  eachFace(f => f.setEmotion(brain.state.babyMood.e || 'calm', 0.5));
+  faceState.emotion = brain.state.babyMood.e || 'calm';
+  eachFace(f => f.setEmotion(faceState.emotion, 0.5));
   renderHeader();
   renderLiveThoughts();
   $('input').focus();

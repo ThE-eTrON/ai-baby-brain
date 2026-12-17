@@ -129,10 +129,23 @@
           <div class="appearance">
             <div class="face-preview" id="facePreview"></div>
             <div>
+              <label>Face style
+                <select id="setFaceStyle">
+                  <option value="illustrated">Animated illustration</option>
+                  <option value="photo">Real photo</option>
+                </select>
+              </label>
+              <div id="illusOpts">
               <label>Skin tone <select id="setSkin"></select></label>
               <label>Eye colour <select id="setEyes"></select></label>
               <label>Hair colour <select id="setHair"></select></label>
+              </div>
             </div>
+          </div>
+          <div id="photoOpts" hidden>
+            <p class="muted small">Add a photo for each feeling (Calm is required; missing ones use Calm). "Talking" is a mouth-open photo used while the baby speaks. Photos are cropped square and stay on this device.</p>
+            <div class="photo-slots" id="photoSlots"></div>
+            <button class="btn ghost" id="clearPhotos">Remove uploaded photos</button>
           </div>
         </div>
         <div class="card">

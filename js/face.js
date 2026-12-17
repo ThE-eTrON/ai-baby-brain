@@ -47,7 +47,14 @@ export class BabyFace {
     this.talking = false;
     this.render();
     this.blinkLoop();
-    document.addEventListener('mousemove', e => this.look(e.clientX, e.clientY));
+    this.onMove = e => this.look(e.clientX, e.clientY);
+    document.addEventListener('mousemove', this.onMove);
+  }
+
+  destroy() {
+    clearTimeout(this.blinkTimer); clearInterval(this.talkTimer);
+    document.removeEventListener('mousemove', this.onMove);
+    this.dead = true;
   }
 
   setLook(look = {}) { Object.assign(this.s, look); this.render(); }
@@ -77,6 +84,7 @@ export class BabyFace {
 
   blinkLoop() {
     const blink = () => {
+      if (this.dead) return;
       const eyes = this.el.querySelectorAll('.bf-eye');
       eyes.forEach(e => { e.style.transform = 'scaleY(0.08)'; });
       setTimeout(() => eyes.forEach(e => { e.style.transform = ''; }), 130);
